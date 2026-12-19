@@ -67,7 +67,7 @@ psql -U postgres -d api-npgsql-example -f structure.sql
 | --- | --- | --- | --- | --- |
 | `id` | `integer` | No | `nextval('public.users_id_seq')` | Primary key (`users_pkey`) |
 | `email` | `text` | No | — | Unique (`unique_email`) |
-| `username` | `text` | No | — | Unique (`unique_username`) |
+| `username` | `text` | No | — | Preserves display case; unique case-insensitively (`unique_username_lower` on `lower(username)`) |
 | `password_hash` | `text` | No | — | BCrypt hash |
 | `created_at` | `timestamp with time zone` | No | `now()` | Creation timestamp |
 
@@ -163,7 +163,9 @@ The endpoints below are what is currently available. New controllers and routes 
 Registers a new user, hashes the password with BCrypt, inserts into `users`, sets the `session` cookie, and returns a JWT.
 
 - **Rate limit:** `"auth"` (7 requests / minute / IP)
-- **Normalization:** `email` is trimmed and lowercased; `username` is trimmed.
+- **Normalization:** `identifier` is trimmed and lowercased (`ToLowerInvariant`) and matched against `email` or `LOWER(username)`; the stored username display casing is returned in the JWT and response.
+- **Normalization:** `email` is trimmed and lowercased (`ToLowerInvariant`); `username` is trimmed while preserving display casing and checked case-insensitively via `LOWER(username)`.
+- **Concurrency:** Unique-violation errors (`23505`) from `unique_email` and `unique_username_lower` are mapped to `409 Conflict`.
 
 ##### Request Body (`RegisterRequest`)
 
@@ -213,6 +215,7 @@ Registers a new user, hashes the password with BCrypt, inserts into `users`, set
 Authenticates an existing user by **email or username**, verifies the BCrypt password hash, sets the `session` cookie, and returns a JWT.
 
 - **Rate limit:** `"auth"` (7 requests / minute / IP)
+- **Normalization:** `identifier` is trimmed and lowercased (`ToLowerInvariant`) and matched against `email` or `LOWER(username)`; the stored username display casing is returned in the JWT and response.
 
 ##### Request Body (`LoginRequest`)
 
@@ -252,7 +255,5 @@ Authenticates an existing user by **email or username**, verifies the BCrypt pas
 A few things to keep in mind for the current iteration (and areas naturally suited for upcoming updates):
 
 - **Secrets in config:** `appsettings.json` currently contains a hardcoded JWT signing key and PostgreSQL credentials for local testing. Move these to `dotnet user-secrets` or environment variables outside of local development.
-- **Login normalization:** Unlike `register`, `login` does not currently trim or lowercase `identifier` before querying PostgreSQL, so logging in with uppercase email letters will not match the lowercased value stored at registration.
-- **Concurrency on registration:** `structure.sql` already enforces uniqueness via the `unique_email` and `unique_username` constraints, while `register` performs a `SELECT` conflict check before `INSERT` without specifically catching PostgreSQL unique-violation errors (`23505`). Handling `23505` would return `409 Conflict` instead of `500` under concurrent duplicate requests.
 - **HTTPS cookie flag:** The `session` cookie has `Secure = true`, so browsers will only send/store it over HTTPS (use the `https` launch profile when testing cookies in a browser).
 - **Protected endpoints & future modules:** Authentication and authorization middleware are already wired up, ready for `[Authorize]` routes and additional API modules (e.g., more endpoints, rate-limiting strategies, and reusable API patterns) as the project expands.

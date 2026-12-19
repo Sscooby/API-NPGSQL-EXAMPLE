@@ -65,8 +65,9 @@ namespace API_NPGSQL_EXAMPLE.Controllers
         {
             try
             {
-                request.Email = request.Email.Trim().ToLower();
+                request.Email = request.Email.Trim().ToLowerInvariant();
                 request.Username = request.Username.Trim();
+                string usernameLower = request.Username.ToLowerInvariant();
 
                 await using NpgsqlConnection conn = new NpgsqlConnection(_connectionString);
                 await conn.OpenAsync();
@@ -75,15 +76,15 @@ namespace API_NPGSQL_EXAMPLE.Controllers
                     SELECT 
                         CASE 
                             WHEN email = @Email THEN 'email'
-                            WHEN username = @Username THEN 'username'
+                            WHEN LOWER(username) = @UsernameLower THEN 'username'
                         END as conflict
                     FROM users
-                    WHERE email = @Email OR username = @Username
+                    WHERE email = @Email OR LOWER(username) = @UsernameLower
                     LIMIT 1;
                 ";
                 await using NpgsqlCommand checkCmd = new NpgsqlCommand(checkQuery, conn);
                 checkCmd.Parameters.AddWithValue("@Email", request.Email);
-                checkCmd.Parameters.AddWithValue("@Username", request.Username);
+                checkCmd.Parameters.AddWithValue("@UsernameLower", usernameLower);
 
                 var conflict = await checkCmd.ExecuteScalarAsync();
 
@@ -144,6 +145,16 @@ namespace API_NPGSQL_EXAMPLE.Controllers
                     Token = jwt
                 });
             }
+            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                string message = ex.ConstraintName == "unique_email"
+                    ? "Email already exists"
+                    : ex.ConstraintName == "unique_username_lower"
+                        ? "Username already exists"
+                        : "Email or username already exists";
+
+                return Conflict(new { message });
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex,
@@ -160,15 +171,17 @@ namespace API_NPGSQL_EXAMPLE.Controllers
         {
             try
             {
+                string identifier = request.Identifier.Trim().ToLowerInvariant();
+
                 await using NpgsqlConnection conn = new NpgsqlConnection(_connectionString);
                 await conn.OpenAsync();
 
                 string selectPasswordQuery = @"
                     SELECT id, username, email, password_hash FROM users
-                    WHERE email = @Identifier OR username = @Identifier
+                    WHERE email = @Identifier OR LOWER(username) = @Identifier
                     LIMIT 1;";
                 await using NpgsqlCommand cmd = new NpgsqlCommand(selectPasswordQuery, conn);
-                cmd.Parameters.AddWithValue("Identifier", request.Identifier);
+                cmd.Parameters.AddWithValue("@Identifier", identifier);
 
                 await using NpgsqlDataReader reader = await cmd.ExecuteReaderAsync();
 

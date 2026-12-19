@@ -85,11 +85,10 @@ ALTER TABLE ONLY public.users
 
 --
 -- TOC entry 4861 (class 2606 OID 16407)
--- Name: users unique_username; Type: CONSTRAINT; Schema: public; Owner: postgres
+-- Name: users unique_username_lower; Type: INDEX; Schema: public; Owner: postgres
 --
 
-ALTER TABLE ONLY public.users
-    ADD CONSTRAINT unique_username UNIQUE (username);
+CREATE UNIQUE INDEX unique_username_lower ON public.users USING btree (lower(username));
 
 
 --
