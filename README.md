@@ -145,7 +145,8 @@ Authentication endpoints currently use the `"auth"` fixed-window policy:
 - Tokens are signed with **HMAC-SHA256** and expire after **30 days**.
 - Claims included: `ClaimTypes.NameIdentifier` (user ID), `ClaimTypes.Name` (username), and `ClaimTypes.Email` (email).
 - Token validation checks issuer, audience, lifetime, and signing key with `ClockSkew = TimeSpan.Zero`.
-- Both endpoints return the JWT in the JSON response body (`token`) **and** set a `session` cookie with:
+- **Dual token extraction:** `JwtBearerEvents.OnMessageReceived` supports both authentication methods — it uses the `Authorization: Bearer <token>` header when present, and falls back to the `session` cookie otherwise.
+- Both auth endpoints return the JWT in the JSON response body (`token`) **and** set a `session` cookie with:
   - `HttpOnly = true`
   - `Secure = true`
   - `SameSite = SameSiteMode.Strict`
@@ -251,7 +252,6 @@ Authenticates an existing user by **email or username**, verifies the BCrypt pas
 A few things to keep in mind for the current iteration (and areas naturally suited for upcoming updates):
 
 - **Secrets in config:** `appsettings.json` currently contains a hardcoded JWT signing key and PostgreSQL credentials for local testing. Move these to `dotnet user-secrets` or environment variables outside of local development.
-- **Cookie vs. Bearer header:** `AuthController` sets a `session` cookie containing the JWT, while `Program.cs` uses default `JwtBearer` authentication (which reads from the `Authorization: Bearer <token>` header). No custom `OnMessageReceived` handler is configured yet to read the JWT from the `session` cookie.
 - **Login normalization:** Unlike `register`, `login` does not currently trim or lowercase `identifier` before querying PostgreSQL, so logging in with uppercase email letters will not match the lowercased value stored at registration.
 - **Concurrency on registration:** `structure.sql` already enforces uniqueness via the `unique_email` and `unique_username` constraints, while `register` performs a `SELECT` conflict check before `INSERT` without specifically catching PostgreSQL unique-violation errors (`23505`). Handling `23505` would return `409 Conflict` instead of `500` under concurrent duplicate requests.
 - **HTTPS cookie flag:** The `session` cookie has `Secure = true`, so browsers will only send/store it over HTTPS (use the `https` launch profile when testing cookies in a browser).
